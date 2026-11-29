@@ -48,6 +48,8 @@ module riscv_top
 //-----------------------------------------------------------------
 #(
      parameter CORE_ID          = 0
+    ,parameter SUPPORT_SUPER    = 1
+    ,parameter SUPPORT_MMU      = 1
     ,parameter MEM_CACHE_ADDR_MIN = 0
     ,parameter MEM_CACHE_ADDR_MAX = 32'hffffffff
 )
@@ -199,6 +201,8 @@ riscv_core
 #(
      .MEM_CACHE_ADDR_MIN(MEM_CACHE_ADDR_MIN)
     ,.MEM_CACHE_ADDR_MAX(MEM_CACHE_ADDR_MAX)
+    ,.SUPPORT_SUPER(SUPPORT_SUPER)
+    ,.SUPPORT_MMU(SUPPORT_MMU)
 )
 u_core
 (

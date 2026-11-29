@@ -313,10 +313,10 @@ begin
     // TLB address matched (even on page fault)
     assign itlb_hit_w   = fetch_in_rd_i & itlb_valid_q & (itlb_va_addr_q == fetch_in_pc_i[31:12]);
 
-    reg pc_fault_r;
+    reg pc_fault_perm_r;
     always @ *
     begin
-        pc_fault_r = 1'b0;
+        pc_fault_perm_r = 1'b0;
 
         if (vm_i_enable_w && itlb_hit_w)
         begin
@@ -325,16 +325,19 @@ begin
             begin
                 // User page, supervisor cannot execute
                 if (itlb_entry_q[`PAGE_USER])
-                    pc_fault_r = 1'b1;
+                    pc_fault_perm_r = 1'b1;
                 // Check exec permissions
                 else
-                    pc_fault_r = ~itlb_entry_q[`PAGE_EXEC];
+                    pc_fault_perm_r = ~itlb_entry_q[`PAGE_EXEC];
             end
             // User mode
             else
-                pc_fault_r = (~itlb_entry_q[`PAGE_EXEC]) | (~itlb_entry_q[`PAGE_USER]);
+                pc_fault_perm_r = (~itlb_entry_q[`PAGE_EXEC]) | (~itlb_entry_q[`PAGE_USER]);
         end
     end
+
+    // Svade: accessed / dirty bits are not updated by hardware - fault so that software can update them
+    wire pc_fault_r = pc_fault_perm_r | (vm_i_enable_w & itlb_hit_w & ~itlb_entry_q[`PAGE_ACCESSED]);
 
     reg pc_fault_q;
 
@@ -385,10 +388,10 @@ begin
     // TLB address matched (even on page fault)
     assign dtlb_hit_w   = dtlb_valid_q & (dtlb_va_addr_q == lsu_addr_w[31:12]);
 
-    reg load_fault_r;
+    reg load_fault_perm_r;
     always @ *
     begin
-        load_fault_r = 1'b0;
+        load_fault_perm_r = 1'b0;
 
         if (vm_d_enable_w && load_w && dtlb_hit_w)
         begin
@@ -397,21 +400,24 @@ begin
             begin
                 // User page, supervisor user mode not enabled
                 if (dtlb_entry_q[`PAGE_USER] && !sum_i)
-                    load_fault_r = 1'b1;
+                    load_fault_perm_r = 1'b1;
                 // Check exec permissions
                 else
-                    load_fault_r = ~(dtlb_entry_q[`PAGE_READ] | (mxr_i & dtlb_entry_q[`PAGE_EXEC]));
+                    load_fault_perm_r = ~(dtlb_entry_q[`PAGE_READ] | (mxr_i & dtlb_entry_q[`PAGE_EXEC]));
             end
             // User mode
             else
-                load_fault_r = (~dtlb_entry_q[`PAGE_READ]) | (~dtlb_entry_q[`PAGE_USER]);
+                load_fault_perm_r = (~dtlb_entry_q[`PAGE_READ]) | (~dtlb_entry_q[`PAGE_USER]);
         end
     end
 
-    reg store_fault_r;
+    // Svade: accessed / dirty bits are not updated by hardware - fault so that software can update them
+    wire load_fault_r = load_fault_perm_r | (vm_d_enable_w & load_w & dtlb_hit_w & ~dtlb_entry_q[`PAGE_ACCESSED]);
+
+    reg store_fault_perm_r;
     always @ *
     begin
-        store_fault_r = 1'b0;
+        store_fault_perm_r = 1'b0;
 
         if (vm_d_enable_w && (|store_w) && dtlb_hit_w)
         begin
@@ -420,16 +426,19 @@ begin
             begin
                 // User page, supervisor user mode not enabled
                 if (dtlb_entry_q[`PAGE_USER] && !sum_i)
-                    store_fault_r = 1'b1;
+                    store_fault_perm_r = 1'b1;
                 // Check exec permissions
                 else
-                    store_fault_r = (~dtlb_entry_q[`PAGE_READ]) | (~dtlb_entry_q[`PAGE_WRITE]);
+                    store_fault_perm_r = (~dtlb_entry_q[`PAGE_READ]) | (~dtlb_entry_q[`PAGE_WRITE]);
             end
             // User mode
             else
-                store_fault_r = (~dtlb_entry_q[`PAGE_READ]) | (~dtlb_entry_q[`PAGE_WRITE]) | (~dtlb_entry_q[`PAGE_USER]);
+                store_fault_perm_r = (~dtlb_entry_q[`PAGE_READ]) | (~dtlb_entry_q[`PAGE_WRITE]) | (~dtlb_entry_q[`PAGE_USER]);
         end
     end
+
+    // Svade: accessed / dirty bits are not updated by hardware - fault so that software can update them
+    wire store_fault_r = store_fault_perm_r | (vm_d_enable_w & (|store_w) & dtlb_hit_w & (~dtlb_entry_q[`PAGE_ACCESSED] | ~dtlb_entry_q[`PAGE_DIRTY]));
 
     reg store_fault_q;
     reg load_fault_q;
@@ -477,7 +486,10 @@ begin
     assign lsu_in_store_fault_o = store_fault_q;
     assign lsu_in_load_fault_o  = load_fault_q;
 
-    assign lsu_in_accept_o      = (~vm_d_enable_w & cpu_accept_w) | (vm_d_enable_w & dtlb_hit_w & cpu_accept_w) | store_fault_r | load_fault_r;
+    // Cache maintenance requests (fence.i, cache CSRs) carry no virtual address - bypass translation
+    wire        lsu_cache_op_w  = lsu_in_invalidate_i | lsu_in_writeback_i | lsu_in_flush_i;
+
+    assign lsu_in_accept_o      = ((~vm_d_enable_w | lsu_cache_op_w) & cpu_accept_w) | (vm_d_enable_w & dtlb_hit_w & cpu_accept_w) | store_fault_r | load_fault_r;
 
     //-----------------------------------------------------------------
     // PTE Fetch Port

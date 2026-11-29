@@ -186,6 +186,7 @@ wire           mmu_lsu_invalidate_w;
 wire           fetch_dec_accept_w;
 wire  [  4:0]  csr_opcode_ra_idx_w;
 wire           ifence_w;
+wire           ifence_hold_w;
 wire           fetch_instr_exec_w;
 wire  [  4:0]  opcode_rd_idx_w;
 wire  [ 31:0]  csr_writeback_wdata_w;
@@ -396,6 +397,7 @@ u_lsu
     ,.mem_invalidate_o(mmu_lsu_invalidate_w)
     ,.mem_writeback_o(mmu_lsu_writeback_w)
     ,.mem_flush_o(mmu_lsu_flush_w)
+    ,.ifence_hold_o(ifence_hold_w)
     ,.writeback_valid_o(writeback_mem_valid_w)
     ,.writeback_value_o(writeback_mem_value_w)
     ,.writeback_exception_o(writeback_mem_exception_w)
@@ -619,6 +621,7 @@ u_fetch
     ,.icache_inst_i(mmu_ifetch_inst_w)
     ,.icache_page_fault_i(fetch_in_fault_w)
     ,.fetch_invalidate_i(ifence_w)
+    ,.fetch_hold_i(ifence_hold_w)
     ,.branch_request_i(branch_request_w)
     ,.branch_pc_i(branch_pc_w)
     ,.branch_priv_i(branch_priv_w)

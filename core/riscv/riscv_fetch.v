@@ -60,6 +60,7 @@ module riscv_fetch
     ,input  [ 31:0]  icache_inst_i
     ,input           icache_page_fault_i
     ,input           fetch_invalidate_i
+    ,input           fetch_hold_i
     ,input           branch_request_i
     ,input  [ 31:0]  branch_pc_i
     ,input  [  1:0]  branch_priv_i
@@ -222,7 +223,7 @@ else if (icache_rd_o && icache_accept_i)
 //-------------------------------------------------------------
 // Outputs
 //-------------------------------------------------------------
-assign icache_rd_o         = active_q & fetch_accept_i & !icache_busy_w;
+assign icache_rd_o         = active_q & fetch_accept_i & !icache_busy_w & !fetch_hold_i;
 assign icache_pc_o         = {icache_pc_w[31:2],2'b0};
 assign icache_priv_o       = icache_priv_w;
 assign icache_flush_o      = fetch_invalidate_i | icache_invalidate_q;

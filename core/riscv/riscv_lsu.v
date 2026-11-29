@@ -81,6 +81,7 @@ module riscv_lsu
     ,output          mem_invalidate_o
     ,output          mem_writeback_o
     ,output          mem_flush_o
+    ,output          ifence_hold_o
     ,output          writeback_valid_o
     ,output [ 31:0]  writeback_value_o
     ,output [  5:0]  writeback_exception_o
@@ -105,6 +106,8 @@ reg          mem_cacheable_q;
 reg          mem_invalidate_q;
 reg          mem_writeback_q;
 reg          mem_flush_q;
+reg          mem_ifence_q;
+reg          ifence_wait_q;
 reg          mem_unaligned_e1_q;
 reg          mem_unaligned_e2_q;
 
@@ -253,6 +256,8 @@ end
 wire dcache_flush_w      = ((opcode_opcode_i & `INST_CSRRW_MASK) == `INST_CSRRW) && (opcode_opcode_i[31:20] == `CSR_DFLUSH);
 wire dcache_writeback_w  = ((opcode_opcode_i & `INST_CSRRW_MASK) == `INST_CSRRW) && (opcode_opcode_i[31:20] == `CSR_DWRITEBACK);
 wire dcache_invalidate_w = ((opcode_opcode_i & `INST_CSRRW_MASK) == `INST_CSRRW) && (opcode_opcode_i[31:20] == `CSR_DINVALIDATE);
+// fence.i: write back the whole data cache so that instruction fetches see prior stores
+wire dcache_ifence_w     = ((opcode_opcode_i & `INST_IFENCE_MASK) == `INST_IFENCE);
 
 //-----------------------------------------------------------------
 // Sequential
@@ -269,6 +274,7 @@ begin
     mem_invalidate_q   <= 1'b0;
     mem_writeback_q    <= 1'b0;
     mem_flush_q        <= 1'b0;
+    mem_ifence_q       <= 1'b0;
     mem_unaligned_e1_q <= 1'b0;
     mem_load_q         <= 1'b0;
     mem_xb_q           <= 1'b0;
@@ -286,6 +292,7 @@ begin
     mem_invalidate_q   <= 1'b0;
     mem_writeback_q    <= 1'b0;
     mem_flush_q        <= 1'b0;
+    mem_ifence_q       <= 1'b0;
     mem_unaligned_e1_q <= 1'b0;
     mem_load_q         <= 1'b0;
     mem_xb_q           <= 1'b0;
@@ -304,6 +311,7 @@ begin
     mem_invalidate_q   <= 1'b0;
     mem_writeback_q    <= 1'b0;
     mem_flush_q        <= 1'b0;
+    mem_ifence_q       <= 1'b0;
     mem_unaligned_e1_q <= mem_unaligned_r;
     mem_load_q         <= opcode_valid_i && load_inst_w;
     mem_xb_q           <= req_lb_w | req_sb_w;
@@ -313,13 +321,14 @@ begin
 /* verilator lint_off UNSIGNED */
 /* verilator lint_off CMPCONST */
     mem_cacheable_q  <= (mem_addr_r >= MEM_CACHE_ADDR_MIN && mem_addr_r <= MEM_CACHE_ADDR_MAX) ||
-                        (opcode_valid_i && (dcache_invalidate_w || dcache_writeback_w || dcache_flush_w));
+                        (opcode_valid_i && (dcache_invalidate_w || dcache_writeback_w || dcache_flush_w || dcache_ifence_w));
 /* verilator lint_on CMPCONST */
 /* verilator lint_on UNSIGNED */
 
     mem_invalidate_q <= opcode_valid_i & dcache_invalidate_w;
     mem_writeback_q  <= opcode_valid_i & dcache_writeback_w;
-    mem_flush_q      <= opcode_valid_i & dcache_flush_w;
+    mem_flush_q      <= opcode_valid_i & (dcache_flush_w | dcache_ifence_w);
+    mem_ifence_q     <= opcode_valid_i & dcache_ifence_w;
     mem_addr_q       <= mem_addr_r;
 end
 
@@ -332,6 +341,22 @@ assign mem_req_tag_o    = 11'b0;
 assign mem_invalidate_o = mem_invalidate_q;
 assign mem_writeback_o  = mem_writeback_q;
 assign mem_flush_o      = mem_flush_q;
+
+//-----------------------------------------------------------------
+// fence.i hold: stop instruction fetch from the moment fence.i is
+// issued until its data cache write back has completed.
+//-----------------------------------------------------------------
+wire req_pending_w;
+
+always @ (posedge clk_i or posedge rst_i)
+if (rst_i)
+    ifence_wait_q <= 1'b0;
+else if (mem_ifence_q && mem_accept_i)
+    ifence_wait_q <= 1'b1;
+else if (ifence_wait_q && !req_pending_w)
+    ifence_wait_q <= 1'b0;
+
+assign ifence_hold_o    = mem_ifence_q | ifence_wait_q;
 
 // Stall upstream if cache is busy
 assign stall_o          = ((mem_writeback_o || mem_invalidate_o || mem_flush_o || mem_rd_o || mem_wr_o != 4'b0) && !mem_accept_i) || delay_lsu_e2_w || mem_unaligned_e1_q;
@@ -357,7 +382,7 @@ u_lsu_request
     ,.data_in_i({mem_addr_q, mem_ls_q, mem_xh_q, mem_xb_q, mem_load_q})
     ,.accept_o()
 
-    ,.valid_o()
+    ,.valid_o(req_pending_w)
     ,.data_out_o({resp_addr_w, resp_signed_w, resp_half_w, resp_byte_w, resp_load_w})
     ,.pop_i(mem_ack_i || mem_unaligned_e2_q)
 );
