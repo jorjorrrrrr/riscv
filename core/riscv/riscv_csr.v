@@ -71,6 +71,11 @@ module riscv_csr
     ,input  [ 31:0]  csr_writeback_exception_pc_i
     ,input  [ 31:0]  csr_writeback_exception_addr_i
     ,input  [ 31:0]  cpu_id_i
+    ,input           intr_s_i
+    ,input           intr_timer_i
+    ,input           intr_sw_i
+    ,input  [ 31:0]  time_i
+    ,input  [ 31:0]  timeh_i
     ,input  [ 31:0]  reset_vector_i
     ,input           interrupt_inhibit_i
 
@@ -152,8 +157,6 @@ wire satp_update_w = (opcode_valid_i && (set_r || clr_r) && csr_write_r && (opco
 //-----------------------------------------------------------------
 // CSR register file
 //-----------------------------------------------------------------
-wire timer_irq_w = 1'b0;
-
 wire [31:0] misa_w = `MISA_RV32 | `MISA_RVI | `MISA_RVA | (SUPPORT_MULDIV ? `MISA_RVM : 32'b0) | (SUPPORT_SUPER ? (`MISA_RVS | `MISA_RVU) : 32'b0);
 
 wire [31:0] csr_rdata_w;
@@ -166,7 +169,7 @@ wire [31:0] status_reg_w;
 wire [31:0] satp_reg_w;
 
 riscv_csr_regfile
-#( .SUPPORT_MTIMECMP(1)
+#( .SUPPORT_MTIMECMP(0)
   ,.SUPPORT_SUPER(SUPPORT_SUPER) )
 u_csrfile
 (
@@ -174,7 +177,11 @@ u_csrfile
     ,.rst_i(rst_i)
 
     ,.ext_intr_i(intr_i)
-    ,.timer_intr_i(timer_irq_w)
+    ,.ext_intr_s_i(intr_s_i)
+    ,.timer_intr_i(intr_timer_i)
+    ,.sw_intr_i(intr_sw_i)
+    ,.time_i(time_i)
+    ,.timeh_i(timeh_i)
     ,.cpu_id_i(cpu_id_i)
     ,.misa_i(misa_w)
 

@@ -71,6 +71,11 @@ module riscv_core
     ,input           mem_i_error_i
     ,input  [ 31:0]  mem_i_inst_i
     ,input           intr_i
+    ,input           intr_s_i
+    ,input           intr_timer_i
+    ,input           intr_sw_i
+    ,input  [ 31:0]  time_i
+    ,input  [ 31:0]  timeh_i
     ,input  [ 31:0]  reset_vector_i
     ,input  [ 31:0]  cpu_id_i
 
@@ -477,6 +482,11 @@ u_csr
      .clk_i(clk_i)
     ,.rst_i(rst_i)
     ,.intr_i(intr_i)
+    ,.intr_s_i(intr_s_i)
+    ,.intr_timer_i(intr_timer_i)
+    ,.intr_sw_i(intr_sw_i)
+    ,.time_i(time_i)
+    ,.timeh_i(timeh_i)
     ,.opcode_valid_i(csr_opcode_valid_w)
     ,.opcode_opcode_i(csr_opcode_opcode_w)
     ,.opcode_pc_i(csr_opcode_pc_w)

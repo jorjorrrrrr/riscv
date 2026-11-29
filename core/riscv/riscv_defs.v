@@ -376,6 +376,7 @@
 `define CSR_MTVAL_MASK    32'hFFFFFFFF
 `define CSR_MIP           12'h344
 `define CSR_MIP_MASK      `IRQ_MASK
+`define CSR_MIP_SW_MASK   ((1 << `IRQ_S_EXT) | (1 << `IRQ_S_TIMER) | (1 << `IRQ_S_SOFT))
 `define CSR_MCYCLE        12'hc00
 `define CSR_MCYCLE_MASK   32'hFFFFFFFF
 `define CSR_MTIME         12'hc01

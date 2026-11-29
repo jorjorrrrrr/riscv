@@ -54,7 +54,11 @@ module riscv_csr_regfile
     ,input           rst_i
 
     ,input           ext_intr_i
+    ,input           ext_intr_s_i
     ,input           timer_intr_i
+    ,input           sw_intr_i
+    ,input [31:0]    time_i
+    ,input [31:0]    timeh_i
 
     ,input [31:0]    cpu_id_i
     ,input [31:0]    misa_i
@@ -118,6 +122,18 @@ reg [31:0]  csr_satp_q;
 reg [31:0]  csr_sscratch_q;
 
 //-----------------------------------------------------------------
+// Interrupt pending
+// MSIP / MTIP / MEIP are driven by hardware only. SEIP is the OR of the
+// software writable bit and the PLIC supervisor context. SSIP / STIP are
+// software bits (set by machine mode / SBI).
+//-----------------------------------------------------------------
+wire [31:0] mip_hw_w = ({31'b0, sw_intr_i}    << `IRQ_M_SOFT)  |
+                       ({31'b0, timer_intr_i} << `IRQ_M_TIMER) |
+                       ({31'b0, ext_intr_i}   << `IRQ_M_EXT)   |
+                       ({31'b0, ext_intr_s_i} << `IRQ_S_EXT);
+wire [31:0] mip_w    = csr_mip_q | mip_hw_w;
+
+//-----------------------------------------------------------------
 // Masked Interrupts
 //-----------------------------------------------------------------
 reg [31:0] irq_pending_r;
@@ -133,7 +149,7 @@ always @ *
 begin
     if (SUPPORT_SUPER)
     begin
-        irq_pending_r   = (csr_mip_q & csr_mie_q);
+        irq_pending_r   = (mip_w & csr_mie_q);
         m_enabled_r     = (csr_mpriv_q < `PRIV_MACHINE) || (csr_mpriv_q == `PRIV_MACHINE && csr_sr_q[`SR_MIE_R]);
         s_enabled_r     = (csr_mpriv_q < `PRIV_SUPER)   || (csr_mpriv_q == `PRIV_SUPER   && csr_sr_q[`SR_SIE_R]);
         m_interrupts_r  = m_enabled_r    ? (irq_pending_r & ~csr_mideleg_q) : 32'b0;
@@ -143,7 +159,7 @@ begin
     end
     else
     begin
-        irq_pending_r   = (csr_mip_q & csr_mie_q);
+        irq_pending_r   = (mip_w & csr_mie_q);
         irq_masked_r    = csr_sr_q[`SR_MIE_R] ? irq_pending_r : 32'b0;
         irq_priv_r      = `PRIV_MACHINE;
     end
@@ -187,11 +203,14 @@ begin
     `CSR_MCAUSE:   rdata_r = csr_mcause_q & `CSR_MCAUSE_MASK;
     `CSR_MTVAL:    rdata_r = csr_mtval_q & `CSR_MTVAL_MASK;
     `CSR_MSTATUS:  rdata_r = csr_sr_q & `CSR_MSTATUS_MASK;
-    `CSR_MIP:      rdata_r = csr_mip_q & `CSR_MIP_MASK;
+    `CSR_MIP:      rdata_r = mip_w & `CSR_MIP_MASK;
     `CSR_MIE:      rdata_r = csr_mie_q & `CSR_MIE_MASK;
     `CSR_MCYCLE,
-    `CSR_MTIME:    rdata_r = csr_mcycle_q;
-    `CSR_MTIMEH:   rdata_r = csr_mcycle_h_q;
+    12'hb00:       rdata_r = csr_mcycle_q;
+    12'hc80,
+    12'hb80:       rdata_r = csr_mcycle_h_q;
+    `CSR_MTIME:    rdata_r = time_i;
+    `CSR_MTIMEH:   rdata_r = timeh_i;
     `CSR_MHARTID:  rdata_r = cpu_id_i;
     `CSR_MISA:     rdata_r = misa_i;
     `CSR_MEDELEG:  rdata_r = SUPPORT_SUPER ? (csr_medeleg_q & `CSR_MEDELEG_MASK) : 32'b0;
@@ -200,8 +219,8 @@ begin
     `CSR_MTIMECMP: rdata_r = SUPPORT_MTIMECMP ? csr_mtimecmp_q : 32'b0;
     // CSR - Super
     `CSR_SSTATUS:  rdata_r = SUPPORT_SUPER ? (csr_sr_q       & `CSR_SSTATUS_MASK)  : 32'b0;
-    `CSR_SIP:      rdata_r = SUPPORT_SUPER ? (csr_mip_q      & `CSR_SIP_MASK)      : 32'b0;
-    `CSR_SIE:      rdata_r = SUPPORT_SUPER ? (csr_mie_q      & `CSR_SIE_MASK)      : 32'b0;
+    `CSR_SIP:      rdata_r = SUPPORT_SUPER ? (mip_w          & csr_mideleg_q & `CSR_SIP_MASK) : 32'b0;
+    `CSR_SIE:      rdata_r = SUPPORT_SUPER ? (csr_mie_q      & csr_mideleg_q & `CSR_SIE_MASK) : 32'b0;
     `CSR_SEPC:     rdata_r = SUPPORT_SUPER ? (csr_sepc_q     & `CSR_SEPC_MASK)     : 32'b0;
     `CSR_STVEC:    rdata_r = SUPPORT_SUPER ? (csr_stvec_q    & `CSR_STVEC_MASK)    : 32'b0;
     `CSR_SCAUSE:   rdata_r = SUPPORT_SUPER ? (csr_scause_q   & `CSR_SCAUSE_MASK)   : 32'b0;
@@ -439,7 +458,7 @@ begin
         `CSR_MCAUSE:   csr_mcause_r   = csr_wdata_i & `CSR_MCAUSE_MASK;
         `CSR_MTVAL:    csr_mtval_r    = csr_wdata_i & `CSR_MTVAL_MASK;
         `CSR_MSTATUS:  csr_sr_r       = csr_wdata_i & `CSR_MSTATUS_MASK;
-        `CSR_MIP:      csr_mip_r      = csr_wdata_i & `CSR_MIP_MASK;
+        `CSR_MIP:      csr_mip_r      = (csr_mip_r & ~`CSR_MIP_SW_MASK) | (csr_wdata_i & `CSR_MIP_SW_MASK);
         `CSR_MIE:      csr_mie_r      = csr_wdata_i & `CSR_MIE_MASK;
         `CSR_MEDELEG:  csr_medeleg_r  = csr_wdata_i & `CSR_MEDELEG_MASK;
         `CSR_MIDELEG:  csr_mideleg_r  = csr_wdata_i & `CSR_MIDELEG_MASK;
@@ -457,31 +476,13 @@ begin
         `CSR_SATP:     csr_satp_r     = csr_wdata_i & `CSR_SATP_MASK;
         `CSR_SSCRATCH: csr_sscratch_r = csr_wdata_i & `CSR_SSCRATCH_MASK;
         `CSR_SSTATUS:  csr_sr_r       = (csr_sr_r & ~`CSR_SSTATUS_MASK) | (csr_wdata_i & `CSR_SSTATUS_MASK);
-        `CSR_SIP:      csr_mip_r      = (csr_mip_r & ~`CSR_SIP_MASK) | (csr_wdata_i & `CSR_SIP_MASK);
-        `CSR_SIE:      csr_mie_r      = (csr_mie_r & ~`CSR_SIE_MASK) | (csr_wdata_i & `CSR_SIE_MASK);
+        `CSR_SIP:      csr_mip_r      = (csr_mip_r & ~(1 << `IRQ_S_SOFT)) | (csr_wdata_i & csr_mideleg_q & (1 << `IRQ_S_SOFT));
+        `CSR_SIE:      csr_mie_r      = (csr_mie_r & ~(`CSR_SIE_MASK & csr_mideleg_q)) | (csr_wdata_i & `CSR_SIE_MASK & csr_mideleg_q);
         default:
             ;
         endcase
     end
  
-    // External interrupts
-    // NOTE: If the machine level interrupts are delegated to supervisor, route the interrupts there instead..
-    if (ext_intr_i   &&  csr_mideleg_q[`SR_IP_MEIP_R]) csr_mip_next_r[`SR_IP_SEIP_R] = 1'b1;
-    if (ext_intr_i   && ~csr_mideleg_q[`SR_IP_MEIP_R]) csr_mip_next_r[`SR_IP_MEIP_R] = 1'b1;
-    if (timer_intr_i &&  csr_mideleg_q[`SR_IP_MTIP_R]) csr_mip_next_r[`SR_IP_STIP_R] = 1'b1;
-    if (timer_intr_i && ~csr_mideleg_q[`SR_IP_MTIP_R]) csr_mip_next_r[`SR_IP_MTIP_R] = 1'b1;
-
-    // Optional: Internal timer compare interrupt
-    if (SUPPORT_MTIMECMP && csr_mcycle_q == csr_mtimecmp_q)
-    begin
-        if (csr_mideleg_q[`SR_IP_MTIP_R])
-            csr_mip_next_r[`SR_IP_STIP_R] = csr_mtime_ie_q;
-        else
-            csr_mip_next_r[`SR_IP_MTIP_R] = csr_mtime_ie_q;
-        csr_mtime_ie_r  = 1'b0;
-    end
-
-    csr_mip_r = csr_mip_r | csr_mip_next_r;
 end
 
 //-----------------------------------------------------------------
