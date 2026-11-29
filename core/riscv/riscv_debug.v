@@ -98,6 +98,8 @@ localparam STATE_DONE     = 4'd6;  // report completion to the debug module
 localparam STATE_FENCE    = 4'd7;  // resume: inject fence.i
 localparam STATE_FENCE_W  = 4'd8;
 localparam STATE_RESUME   = 4'd9;
+localparam STATE_DONE_EB1 = 4'd10; // ebreak: rdy first, caught_ebreak two cycles later
+localparam STATE_DONE_EB2 = 4'd11;
 
 reg [STATE_W-1:0] state_q;
 reg [31:0]        instr_q;
@@ -109,6 +111,7 @@ reg [1:0]         step_cnt_q;
 reg               rdy_q;
 reg               caught_exc_out_q;
 reg               caught_ebrk_out_q;
+reg [1:0]         quiet_q;
 
 //-----------------------------------------------------------------
 // State machine
@@ -126,12 +129,16 @@ begin
     rdy_q             <= 1'b0;
     caught_exc_out_q  <= 1'b0;
     caught_ebrk_out_q <= 1'b0;
+    quiet_q           <= 2'b0;
 end
 else
 begin
     rdy_q             <= 1'b0;
     caught_exc_out_q  <= 1'b0;
     caught_ebrk_out_q <= 1'b0;
+
+    if (quiet_q != 2'b0)
+        quiet_q <= quiet_q - 2'd1;
 
     // Exceptions reported by the CSR unit while an injected instruction runs
     if (caught_exception_i)
@@ -196,12 +203,12 @@ begin
 
         if (!debug_mode_i)
             state_q <= STATE_RUN;
-        else if (dm_instr_vld_i)
+        else if (dm_instr_vld_i && quiet_q == 2'b0)
         begin
             instr_q <= dm_instr_i;
             state_q <= STATE_INJECT;
         end
-        else if (dm_resume_req_i)
+        else if (dm_resume_req_i && quiet_q == 2'b0)
         begin
             instr_q <= INST_FENCE_I;
             state_q <= STATE_FENCE;
@@ -228,16 +235,40 @@ begin
     //-----------------------------------------
     STATE_DONE :
     begin
+        // An exception is reported instead of completion
         if (exc_q)
-            caught_exc_out_q  <= 1'b1;
+        begin
+            caught_exc_out_q <= 1'b1;
+            exc_q            <= 1'b0;
+            ebreak_q         <= 1'b0;
+            issued_q         <= 1'b0;
+            quiet_q          <= 2'd3;
+            state_q          <= STATE_IDLE;
+        end
+        // The debug module expects rdy for an ebreak first, caught_ebreak after
         else if (ebreak_q)
-            caught_ebrk_out_q <= 1'b1;
+        begin
+            rdy_q            <= 1'b1;
+            state_q          <= STATE_DONE_EB1;
+        end
         else
-            rdy_q             <= 1'b1;
-        exc_q    <= 1'b0;
-        ebreak_q <= 1'b0;
-        issued_q <= 1'b0;
-        state_q  <= STATE_IDLE;
+        begin
+            rdy_q            <= 1'b1;
+            issued_q         <= 1'b0;
+            quiet_q          <= 2'd3;
+            state_q          <= STATE_IDLE;
+        end
+    end
+    STATE_DONE_EB1 :
+        state_q <= STATE_DONE_EB2;
+    STATE_DONE_EB2 :
+    begin
+        caught_ebrk_out_q    <= 1'b1;
+        ebreak_q             <= 1'b0;
+        exc_q                <= 1'b0;
+        issued_q             <= 1'b0;
+        quiet_q              <= 2'd3;
+        state_q              <= STATE_IDLE;
     end
     //-----------------------------------------
     // Resume: fence.i, then leave debug mode
