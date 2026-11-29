@@ -252,6 +252,12 @@ begin
                 pte_addr_q  <= {resp_data_w[29:10], 12'b0} + {20'b0, request_addr_w[21:12], 2'b0};
                 state_q     <= STATE_LEVEL_SECOND;
             end
+            // Misaligned superpage (PPN[0] not zero) is a page fault
+            else if (resp_data_w[19:10] != 10'b0)
+            begin
+                pte_entry_q <= 32'b0;
+                state_q     <= STATE_UPDATE;
+            end
             // Valid entry, actual valid PTE
             else
             begin
@@ -262,8 +268,8 @@ begin
         // Second level (4KB page)
         else if (state_q == STATE_LEVEL_SECOND && resp_valid_w)
         begin
-            // Valid entry, final level
-            if (resp_data_w[`PAGE_PRESENT])
+            // Valid entry, final level (must be a leaf)
+            if (resp_data_w[`PAGE_PRESENT] && (resp_data_w[`PAGE_READ] || resp_data_w[`PAGE_WRITE] || resp_data_w[`PAGE_EXEC]))
             begin
                 pte_entry_q <= (pte_ppn_w << `MMU_PGSHIFT) | {22'b0, pte_flags_w};
                 state_q     <= STATE_UPDATE;
