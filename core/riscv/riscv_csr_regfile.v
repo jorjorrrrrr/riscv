@@ -60,6 +60,12 @@ module riscv_csr_regfile
     ,input [31:0]    time_i
     ,input [31:0]    timeh_i
 
+    // Debug
+    ,input           dbg_halt_i
+    ,input  [2:0]    dbg_cause_i
+    ,input           dbg_resume_i
+    ,input [31:0]    dmdata0_i
+
     ,input [31:0]    cpu_id_i
     ,input [31:0]    misa_i
 
@@ -86,6 +92,12 @@ module riscv_csr_regfile
 
     // Masked interrupt output
     ,output [31:0]   interrupt_o
+    ,output          debug_mode_o
+    ,output          dcsr_step_o
+    ,output [31:0]   dmdata0_o
+    ,output          dmdata0_wen_o
+    ,output          dbg_caught_exception_o
+    ,output          dbg_caught_ebreak_o
 );
 
 //-----------------------------------------------------------------
@@ -120,6 +132,34 @@ reg [31:0]  csr_scause_q;
 reg [31:0]  csr_stval_q;
 reg [31:0]  csr_satp_q;
 reg [31:0]  csr_sscratch_q;
+
+//-----------------------------------------------------------------
+// Debug mode state
+//-----------------------------------------------------------------
+reg        dbg_mode_q;
+reg        dcsr_ebreakm_q;
+reg        dcsr_ebreaks_q;
+reg        dcsr_ebreaku_q;
+reg        dcsr_step_q;
+reg [2:0]  dcsr_cause_q;
+reg [1:0]  dcsr_prv_q;
+reg [31:0] dpc_q;
+reg [31:0] dscratch0_q;
+reg [31:0] dscratch1_q;
+
+reg        dbg_mode_r;
+reg        dcsr_ebreakm_r;
+reg        dcsr_ebreaks_r;
+reg        dcsr_ebreaku_r;
+reg        dcsr_step_r;
+reg [2:0]  dcsr_cause_r;
+reg [1:0]  dcsr_prv_r;
+reg [31:0] dpc_r;
+reg [31:0] dscratch0_r;
+reg [31:0] dscratch1_r;
+
+wire [31:0] dcsr_w = {4'd4, 12'b0, dcsr_ebreakm_q, 1'b0, dcsr_ebreaks_q, dcsr_ebreaku_q, 1'b0, 1'b0, 1'b0,
+                      dcsr_cause_q, 1'b0, 1'b0, 1'b0, dcsr_step_q, dcsr_prv_q};
 
 //-----------------------------------------------------------------
 // Interrupt pending
@@ -172,7 +212,12 @@ if (rst_i)
 else if (|irq_masked_r)
     irq_priv_q <= irq_priv_r;
 
-assign interrupt_o = irq_masked_r;
+// Standard interrupts are blocked in debug mode and while single stepping.
+// A halt request (bit 31) is taken at the next instruction boundary.
+wire        dbg_irq_w = dbg_halt_i & ~dbg_mode_q;
+wire [31:0] irq_final_w = (dbg_mode_q | dcsr_step_q) ? 32'b0 : irq_masked_r;
+
+assign interrupt_o = {dbg_irq_w, 31'b0} | (irq_final_w & 32'h7FFFFFFF);
 
 
 reg csr_mip_upd_q;
@@ -227,6 +272,12 @@ begin
     `CSR_STVAL:    rdata_r = SUPPORT_SUPER ? (csr_stval_q    & `CSR_STVAL_MASK)    : 32'b0;
     `CSR_SATP:     rdata_r = SUPPORT_SUPER ? (csr_satp_q     & `CSR_SATP_MASK)     : 32'b0;
     `CSR_SSCRATCH: rdata_r = SUPPORT_SUPER ? (csr_sscratch_q & `CSR_SSCRATCH_MASK) : 32'b0;
+    // Debug
+    `CSR_DBG_DCSR:      rdata_r = dcsr_w;
+    `CSR_DBG_DPC:       rdata_r = dpc_q;
+    `CSR_DBG_DSCRATCH0: rdata_r = dscratch0_q;
+    `CSR_DBG_DSCRATCH1: rdata_r = dscratch1_q;
+    `CSR_DBG_DMDATA0:   rdata_r = dmdata0_i;
     default:       rdata_r = 32'b0;
     endcase
 end
@@ -267,6 +318,18 @@ reg [31:0]  csr_satp_r;
 reg [31:0]  csr_sscratch_r;
 
 wire is_exception_w = ((exception_i & `EXCEPTION_TYPE_MASK) == `EXCEPTION_EXCEPTION);
+wire dbg_ebreak_en_w     = (csr_mpriv_q == `PRIV_MACHINE) ? dcsr_ebreakm_q :
+                           (csr_mpriv_q == `PRIV_SUPER)   ? dcsr_ebreaks_q : dcsr_ebreaku_q;
+wire dbg_ebreak_enter_w  = (exception_i == `EXCEPTION_BREAKPOINT) && !dbg_mode_q && dbg_ebreak_en_w;
+wire dbg_halt_enter_w    = ((exception_i & `EXCEPTION_TYPE_MASK) == `EXCEPTION_INTERRUPT) && interrupt_o[31];
+wire debug_enter_w       = dbg_ebreak_enter_w | dbg_halt_enter_w;
+
+assign debug_mode_o            = dbg_mode_q;
+assign dcsr_step_o             = dcsr_step_q;
+assign dmdata0_o               = csr_wdata_i;
+assign dmdata0_wen_o           = (csr_waddr_i == `CSR_DBG_DMDATA0) && dbg_mode_q;
+assign dbg_caught_ebreak_o     = dbg_mode_q && (exception_i == `EXCEPTION_BREAKPOINT);
+assign dbg_caught_exception_o  = dbg_mode_q && is_exception_w && (exception_i != `EXCEPTION_BREAKPOINT);
 wire exception_s_w  = SUPPORT_SUPER ? ((csr_mpriv_q <= `PRIV_SUPER) & is_exception_w & csr_medeleg_q[{1'b0, exception_i[`EXCEPTION_SUBTYPE_R]}]) : 1'b0;
 
 always @ *
@@ -296,8 +359,38 @@ begin
     csr_satp_r      = csr_satp_q;
     csr_sscratch_r  = csr_sscratch_q;
 
+    // Debug state
+    dbg_mode_r      = dbg_mode_q;
+    dcsr_ebreakm_r  = dcsr_ebreakm_q;
+    dcsr_ebreaks_r  = dcsr_ebreaks_q;
+    dcsr_ebreaku_r  = dcsr_ebreaku_q;
+    dcsr_step_r     = dcsr_step_q;
+    dcsr_cause_r    = dcsr_cause_q;
+    dcsr_prv_r      = dcsr_prv_q;
+    dpc_r           = dpc_q;
+    dscratch0_r     = dscratch0_q;
+    dscratch1_r     = dscratch1_q;
+
+    // Debug mode entry (halt request / single step / ebreak)
+    if (debug_enter_w)
+    begin
+        dbg_mode_r      = 1'b1;
+        dcsr_cause_r    = dbg_ebreak_enter_w ? 3'd1 : dbg_cause_i;
+        dcsr_prv_r      = csr_mpriv_q;
+        dpc_r           = exception_pc_i;
+        csr_mpriv_r     = `PRIV_MACHINE;
+    end
+    // Debug mode exit
+    else if (dbg_resume_i)
+    begin
+        dbg_mode_r      = 1'b0;
+        csr_mpriv_r     = dcsr_prv_q;
+    end
+    // Exceptions raised by instructions executed in debug mode leave machine state untouched
+    else if (dbg_mode_q && (is_exception_w || (exception_i == `EXCEPTION_BREAKPOINT)))
+        ;
     // Interrupts
-    if ((exception_i & `EXCEPTION_TYPE_MASK) == `EXCEPTION_INTERRUPT)
+    else if ((exception_i & `EXCEPTION_TYPE_MASK) == `EXCEPTION_INTERRUPT)
     begin
         // Machine mode interrupts
         if (irq_priv_q == `PRIV_MACHINE)
@@ -462,6 +555,18 @@ begin
         `CSR_MIE:      csr_mie_r      = csr_wdata_i & `CSR_MIE_MASK;
         `CSR_MEDELEG:  csr_medeleg_r  = csr_wdata_i & `CSR_MEDELEG_MASK;
         `CSR_MIDELEG:  csr_mideleg_r  = csr_wdata_i & `CSR_MIDELEG_MASK;
+        // Debug
+        `CSR_DBG_DCSR:
+        begin
+            dcsr_ebreakm_r = csr_wdata_i[15];
+            dcsr_ebreaks_r = csr_wdata_i[13];
+            dcsr_ebreaku_r = csr_wdata_i[12];
+            dcsr_step_r    = csr_wdata_i[2];
+            dcsr_prv_r     = csr_wdata_i[1:0];
+        end
+        `CSR_DBG_DPC:       dpc_r          = csr_wdata_i;
+        `CSR_DBG_DSCRATCH0: dscratch0_r    = csr_wdata_i;
+        `CSR_DBG_DSCRATCH1: dscratch1_r    = csr_wdata_i;
         // Non-std behaviour
         `CSR_MTIMECMP:
         begin
@@ -524,9 +629,33 @@ begin
     csr_sscratch_q     <= 32'b0;
 
     csr_mip_next_q     <= 32'b0;
+
+    // Debug
+    dbg_mode_q         <= 1'b0;
+    dcsr_ebreakm_q     <= 1'b0;
+    dcsr_ebreaks_q     <= 1'b0;
+    dcsr_ebreaku_q     <= 1'b0;
+    dcsr_step_q        <= 1'b0;
+    dcsr_cause_q       <= 3'b0;
+    dcsr_prv_q         <= `PRIV_MACHINE;
+    dpc_q              <= 32'b0;
+    dscratch0_q        <= 32'b0;
+    dscratch1_q        <= 32'b0;
 end
 else
 begin
+    // Debug
+    dbg_mode_q         <= dbg_mode_r;
+    dcsr_ebreakm_q     <= dcsr_ebreakm_r;
+    dcsr_ebreaks_q     <= dcsr_ebreaks_r;
+    dcsr_ebreaku_q     <= dcsr_ebreaku_r;
+    dcsr_step_q        <= dcsr_step_r;
+    dcsr_cause_q       <= dcsr_cause_r;
+    dcsr_prv_q         <= dcsr_prv_r;
+    dpc_q              <= dpc_r;
+    dscratch0_q        <= dscratch0_r;
+    dscratch1_q        <= dscratch1_r;
+
     // CSR - Machine
     csr_mepc_q         <= csr_mepc_r;
     csr_sr_q           <= csr_sr_r;
@@ -588,8 +717,25 @@ begin
     branch_r        = 1'b0;
     branch_target_r = 32'b0;
 
+    // Debug mode entry / exit flush the pipeline
+    if (debug_enter_w)
+    begin
+        branch_r        = 1'b1;
+        branch_target_r = exception_pc_i;
+    end
+    else if (dbg_resume_i)
+    begin
+        branch_r        = 1'b1;
+        branch_target_r = dpc_q;
+    end
+    // Exceptions in debug mode do not vector, only flush
+    else if (dbg_mode_q && (is_exception_w || (exception_i == `EXCEPTION_BREAKPOINT)))
+    begin
+        branch_r        = 1'b1;
+        branch_target_r = exception_pc_i;
+    end
     // Interrupts
-    if (exception_i == `EXCEPTION_INTERRUPT)
+    else if (exception_i == `EXCEPTION_INTERRUPT)
     begin
         branch_r        = 1'b1;
         branch_target_r = (irq_priv_q == `PRIV_MACHINE) ? csr_mtvec_q : csr_stvec_q;

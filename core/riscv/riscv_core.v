@@ -76,6 +76,11 @@ module riscv_core
     ,input           intr_sw_i
     ,input  [ 31:0]  time_i
     ,input  [ 31:0]  timeh_i
+    ,input           dbg_req_halt_i
+    ,input           dbg_req_resume_i
+    ,input  [ 31:0]  dbg_instr_i
+    ,input           dbg_instr_vld_i
+    ,input  [ 31:0]  dbg_data0_rdata_i
     ,input  [ 31:0]  reset_vector_i
     ,input  [ 31:0]  cpu_id_i
 
@@ -92,6 +97,13 @@ module riscv_core
     ,output          mem_i_rd_o
     ,output          mem_i_flush_o
     ,output          mem_i_invalidate_o
+    ,output          dbg_halted_o
+    ,output          dbg_running_o
+    ,output          dbg_instr_rdy_o
+    ,output          dbg_caught_exception_o
+    ,output          dbg_caught_ebreak_o
+    ,output [ 31:0]  dbg_data0_wdata_o
+    ,output          dbg_data0_wen_o
     ,output [ 31:0]  mem_i_pc_o
 );
 
@@ -192,6 +204,24 @@ wire           fetch_dec_accept_w;
 wire  [  4:0]  csr_opcode_ra_idx_w;
 wire           ifence_w;
 wire           ifence_hold_w;
+wire           debug_mode_w;
+wire           dcsr_step_w;
+wire           dbg_halt_req_w;
+wire  [  2:0]  dbg_halt_cause_w;
+wire           dbg_resume_w;
+wire           dbg_inject_valid_w;
+wire  [ 31:0]  dbg_inject_instr_w;
+wire           dbg_issue_hold_w;
+wire           dbg_caught_exception_w;
+wire           dbg_caught_ebreak_w;
+wire           pipe_empty_w;
+wire           issue_w;
+wire           dec_in_accept_w;
+wire           dec_in_valid_w;
+wire  [ 31:0]  dec_in_instr_w;
+wire  [ 31:0]  dec_in_pc_w;
+wire           dec_in_fault_fetch_w;
+wire           dec_in_fault_page_w;
 wire  [  5:0]  mmu_lsu_amo_w;
 wire  [ 31:0]  amo_lsu_addr_w;
 wire  [ 31:0]  amo_lsu_data_wr_w;
@@ -244,6 +274,47 @@ wire           mmu_store_fault_w;
 wire           branch_exec_is_call_w;
 
 
+//-----------------------------------------------------------------
+// Debug: instruction injection replaces the fetched stream
+//-----------------------------------------------------------------
+assign dec_in_valid_w       = debug_mode_w ? dbg_inject_valid_w : fetch_dec_valid_w;
+assign dec_in_instr_w       = debug_mode_w ? dbg_inject_instr_w : fetch_dec_instr_w;
+assign dec_in_pc_w          = debug_mode_w ? 32'b0              : fetch_dec_pc_w;
+assign dec_in_fault_fetch_w = debug_mode_w ? 1'b0               : fetch_dec_fault_fetch_w;
+assign dec_in_fault_page_w  = debug_mode_w ? 1'b0               : fetch_dec_fault_page_w;
+// Fetched instructions are dropped while halted
+assign fetch_dec_accept_w   = debug_mode_w ? 1'b1               : dec_in_accept_w;
+
+riscv_debug
+u_debug
+(
+     .clk_i(clk_i)
+    ,.rst_i(rst_i)
+    ,.dm_halt_req_i(dbg_req_halt_i)
+    ,.dm_resume_req_i(dbg_req_resume_i)
+    ,.dm_instr_i(dbg_instr_i)
+    ,.dm_instr_vld_i(dbg_instr_vld_i)
+    ,.debug_mode_i(debug_mode_w)
+    ,.dcsr_step_i(dcsr_step_w)
+    ,.pipe_empty_i(pipe_empty_w)
+    ,.issue_i(issue_w)
+    ,.inject_accept_i(dbg_inject_valid_w & dec_in_accept_w)
+    ,.caught_exception_i(dbg_caught_exception_w)
+    ,.caught_ebreak_i(dbg_caught_ebreak_w)
+    ,.dm_halted_o(dbg_halted_o)
+    ,.dm_running_o(dbg_running_o)
+    ,.dm_instr_rdy_o(dbg_instr_rdy_o)
+    ,.dm_caught_exception_o(dbg_caught_exception_o)
+    ,.dm_caught_ebreak_o(dbg_caught_ebreak_o)
+    ,.halt_req_o(dbg_halt_req_w)
+    ,.halt_cause_o(dbg_halt_cause_w)
+    ,.resume_o(dbg_resume_w)
+    ,.inject_valid_o(dbg_inject_valid_w)
+    ,.inject_instr_o(dbg_inject_instr_w)
+    ,.issue_hold_o(dbg_issue_hold_w)
+);
+
+
 riscv_exec
 u_exec
 (
@@ -287,16 +358,16 @@ u_decode
     // Inputs
      .clk_i(clk_i)
     ,.rst_i(rst_i)
-    ,.fetch_in_valid_i(fetch_dec_valid_w)
-    ,.fetch_in_instr_i(fetch_dec_instr_w)
-    ,.fetch_in_pc_i(fetch_dec_pc_w)
-    ,.fetch_in_fault_fetch_i(fetch_dec_fault_fetch_w)
-    ,.fetch_in_fault_page_i(fetch_dec_fault_page_w)
+    ,.fetch_in_valid_i(dec_in_valid_w)
+    ,.fetch_in_instr_i(dec_in_instr_w)
+    ,.fetch_in_pc_i(dec_in_pc_w)
+    ,.fetch_in_fault_fetch_i(dec_in_fault_fetch_w)
+    ,.fetch_in_fault_page_i(dec_in_fault_page_w)
     ,.fetch_out_accept_i(fetch_accept_w)
     ,.squash_decode_i(squash_decode_w)
 
     // Outputs
-    ,.fetch_in_accept_o(fetch_dec_accept_w)
+    ,.fetch_in_accept_o(dec_in_accept_w)
     ,.fetch_out_valid_o(fetch_valid_w)
     ,.fetch_out_instr_o(fetch_instr_w)
     ,.fetch_out_pc_o(fetch_pc_w)
@@ -487,6 +558,16 @@ u_csr
     ,.intr_sw_i(intr_sw_i)
     ,.time_i(time_i)
     ,.timeh_i(timeh_i)
+    ,.dbg_halt_i(dbg_halt_req_w)
+    ,.dbg_cause_i(dbg_halt_cause_w)
+    ,.dbg_resume_i(dbg_resume_w)
+    ,.dmdata0_i(dbg_data0_rdata_i)
+    ,.debug_mode_o(debug_mode_w)
+    ,.dcsr_step_o(dcsr_step_w)
+    ,.dmdata0_o(dbg_data0_wdata_o)
+    ,.dmdata0_wen_o(dbg_data0_wen_o)
+    ,.dbg_caught_exception_o(dbg_caught_exception_w)
+    ,.dbg_caught_ebreak_o(dbg_caught_ebreak_w)
     ,.opcode_valid_i(csr_opcode_valid_w)
     ,.opcode_opcode_i(csr_opcode_opcode_w)
     ,.opcode_pc_i(csr_opcode_pc_w)
@@ -621,6 +702,9 @@ u_issue
     ,.csr_result_e1_exception_i(csr_result_e1_exception_w)
     ,.lsu_stall_i(lsu_stall_w)
     ,.take_interrupt_i(take_interrupt_w)
+    ,.issue_hold_i(dbg_issue_hold_w)
+    ,.pipe_empty_o(pipe_empty_w)
+    ,.issue_o(issue_w)
 
     // Outputs
     ,.fetch_accept_o(fetch_accept_w)

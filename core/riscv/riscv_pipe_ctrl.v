@@ -111,6 +111,7 @@ module riscv_pipe_ctrl
 
     // Commit
     ,output          valid_wb_o
+    ,output          empty_o
     ,output          csr_wb_o
     ,output [  4:0]  rd_wb_o
     ,output [31:0]   result_wb_o
@@ -442,6 +443,7 @@ end
 wire complete_wb_w     = ctrl_wb_q[`PCINFO_COMPLETE] & ~issue_stall_i;
 
 assign valid_wb_o      = valid_wb_q & ~issue_stall_i;
+assign empty_o         = ~(valid_e1_q | valid_e2_q | valid_wb_q);
 assign csr_wb_o        = ctrl_wb_q[`PCINFO_CSR] & ~issue_stall_i; // TODO: Fault disable???
 assign rd_wb_o         = {5{(valid_wb_o && ctrl_wb_q[`PCINFO_RD_VALID] && ~stall_o)}} & opcode_wb_q[`RD_IDX_R];
 assign result_wb_o     = result_wb_q;

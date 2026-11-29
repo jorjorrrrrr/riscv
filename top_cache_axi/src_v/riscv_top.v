@@ -88,6 +88,11 @@ module riscv_top
     ,input           intr_sw_i
     ,input  [ 31:0]  time_i
     ,input  [ 31:0]  timeh_i
+    ,input           dbg_req_halt_i
+    ,input           dbg_req_resume_i
+    ,input  [ 31:0]  dbg_instr_i
+    ,input           dbg_instr_vld_i
+    ,input  [ 31:0]  dbg_data0_rdata_i
     ,input  [ 31:0]  reset_vector_i
 
     // Outputs
@@ -123,6 +128,13 @@ module riscv_top
     ,output [  7:0]  axi_d_arlen_o
     ,output [  1:0]  axi_d_arburst_o
     ,output          axi_d_rready_o
+    ,output          dbg_halted_o
+    ,output          dbg_running_o
+    ,output          dbg_instr_rdy_o
+    ,output          dbg_caught_exception_o
+    ,output          dbg_caught_ebreak_o
+    ,output [ 31:0]  dbg_data0_wdata_o
+    ,output          dbg_data0_wen_o
 );
 
 wire           icache_valid_w;
@@ -229,6 +241,18 @@ u_core
     ,.intr_sw_i(intr_sw_i)
     ,.time_i(time_i)
     ,.timeh_i(timeh_i)
+    ,.dbg_req_halt_i(dbg_req_halt_i)
+    ,.dbg_req_resume_i(dbg_req_resume_i)
+    ,.dbg_instr_i(dbg_instr_i)
+    ,.dbg_instr_vld_i(dbg_instr_vld_i)
+    ,.dbg_data0_rdata_i(dbg_data0_rdata_i)
+    ,.dbg_halted_o(dbg_halted_o)
+    ,.dbg_running_o(dbg_running_o)
+    ,.dbg_instr_rdy_o(dbg_instr_rdy_o)
+    ,.dbg_caught_exception_o(dbg_caught_exception_o)
+    ,.dbg_caught_ebreak_o(dbg_caught_ebreak_o)
+    ,.dbg_data0_wdata_o(dbg_data0_wdata_o)
+    ,.dbg_data0_wen_o(dbg_data0_wen_o)
     ,.reset_vector_i(reset_vector_i)
     ,.cpu_id_i(cpu_id_w)
 

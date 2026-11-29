@@ -76,6 +76,10 @@ module riscv_csr
     ,input           intr_sw_i
     ,input  [ 31:0]  time_i
     ,input  [ 31:0]  timeh_i
+    ,input           dbg_halt_i
+    ,input  [  2:0]  dbg_cause_i
+    ,input           dbg_resume_i
+    ,input  [ 31:0]  dmdata0_i
     ,input  [ 31:0]  reset_vector_i
     ,input           interrupt_inhibit_i
 
@@ -94,6 +98,12 @@ module riscv_csr
     ,output          mmu_mxr_o
     ,output          mmu_flush_o
     ,output [ 31:0]  mmu_satp_o
+    ,output          debug_mode_o
+    ,output          dcsr_step_o
+    ,output [ 31:0]  dmdata0_o
+    ,output          dmdata0_wen_o
+    ,output          dbg_caught_exception_o
+    ,output          dbg_caught_ebreak_o
 );
 
 
@@ -132,6 +142,12 @@ reg         set_r;
 reg         clr_r;
 reg         csr_fault_r;
 
+wire        csr_debug_only_w = (opcode_opcode_i[31:20] == `CSR_DBG_DCSR)      ||
+                               (opcode_opcode_i[31:20] == `CSR_DBG_DPC)       ||
+                               (opcode_opcode_i[31:20] == `CSR_DBG_DSCRATCH0) ||
+                               (opcode_opcode_i[31:20] == `CSR_DBG_DSCRATCH1) ||
+                               (opcode_opcode_i[31:20] == `CSR_DBG_DMDATA0);
+
 reg [31:0]  data_r;
 
 always @ *
@@ -150,6 +166,10 @@ begin
 
     // Detect access fault on CSR access
     csr_fault_r     = SUPPORT_SUPER ? (opcode_valid_i && (set_r | clr_r) && ((csr_write_r && csr_readonly_r) || (current_priv_w < csr_priv_r))) : 1'b0;
+
+    // Debug CSRs are only accessible in debug mode
+    if (opcode_valid_i && (set_r | clr_r) && csr_debug_only_w && !debug_mode_o)
+        csr_fault_r = 1'b1;
 end
 
 wire satp_update_w = (opcode_valid_i && (set_r || clr_r) && csr_write_r && (opcode_opcode_i[31:20] == `CSR_SATP));
@@ -182,6 +202,16 @@ u_csrfile
     ,.sw_intr_i(intr_sw_i)
     ,.time_i(time_i)
     ,.timeh_i(timeh_i)
+    ,.dbg_halt_i(dbg_halt_i)
+    ,.dbg_cause_i(dbg_cause_i)
+    ,.dbg_resume_i(dbg_resume_i)
+    ,.dmdata0_i(dmdata0_i)
+    ,.debug_mode_o(debug_mode_o)
+    ,.dcsr_step_o(dcsr_step_o)
+    ,.dmdata0_o(dmdata0_o)
+    ,.dmdata0_wen_o(dmdata0_wen_o)
+    ,.dbg_caught_exception_o(dbg_caught_exception_o)
+    ,.dbg_caught_ebreak_o(dbg_caught_ebreak_o)
     ,.cpu_id_i(cpu_id_i)
     ,.misa_i(misa_w)
 
@@ -351,7 +381,7 @@ assign branch_csr_priv_o    = satp_reg_w[`SATP_MODE_R] ? current_priv_w : `PRIV_
 //-----------------------------------------------------------------
 // MMU
 //-----------------------------------------------------------------
-assign mmu_priv_d_o     = status_reg_w[`SR_MPRV_R] ? status_reg_w[`SR_MPP_R] : current_priv_w;
+assign mmu_priv_d_o     = (status_reg_w[`SR_MPRV_R] && !debug_mode_o) ? status_reg_w[`SR_MPP_R] : current_priv_w;
 assign mmu_satp_o       = satp_reg_w;
 assign mmu_flush_o      = tlb_flush_q;
 assign mmu_sum_o        = status_reg_w[`SR_SUM_R];

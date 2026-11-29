@@ -336,6 +336,11 @@
 // CSR Registers - Simulation control
 //--------------------------------------------------------------------
 `define CSR_DSCRATCH       12'h7b2
+`define CSR_DBG_DCSR      12'h7b0
+`define CSR_DBG_DPC       12'h7b1
+`define CSR_DBG_DSCRATCH0 12'h7b2
+`define CSR_DBG_DSCRATCH1 12'h7b3
+`define CSR_DBG_DMDATA0   12'hbff
 `define CSR_SIM_CTRL       12'h8b2
 `define CSR_SIM_CTRL_MASK  32'hFFFFFFFF
     `define CSR_SIM_CTRL_EXIT (0 << 24)
