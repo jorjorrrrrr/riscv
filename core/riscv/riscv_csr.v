@@ -142,6 +142,26 @@ reg         set_r;
 reg         clr_r;
 reg         csr_fault_r;
 
+// CSRs implemented by this core. Counters not listed here (hpmcounters), pmp*, tselect,
+// stimecmp, menvcfg ... are not implemented.
+reg csr_known_w;
+always @ *
+begin
+    case (opcode_opcode_i[31:20])
+    `CSR_MSTATUS, `CSR_MISA, `CSR_MEDELEG, `CSR_MIDELEG, `CSR_MIE, `CSR_MTVEC, 12'h306,
+    `CSR_MSCRATCH, `CSR_MEPC, `CSR_MCAUSE, `CSR_MTVAL, `CSR_MIP,
+    `CSR_SSTATUS, `CSR_SIE, `CSR_STVEC, 12'h106, `CSR_SSCRATCH, `CSR_SEPC, `CSR_SCAUSE, `CSR_STVAL, `CSR_SIP, `CSR_SATP,
+    `CSR_MCYCLE, `CSR_MTIME, 12'hc02, `CSR_MTIMEH, 12'hc80, 12'hc82,
+    12'hb00, 12'hb02, 12'hb80, 12'hb82,
+    `CSR_MHARTID, 12'hf11, 12'hf12, 12'hf13,
+    `CSR_DFLUSH, `CSR_DWRITEBACK, `CSR_DINVALIDATE,
+    `CSR_DBG_DCSR, `CSR_DBG_DPC, `CSR_DBG_DSCRATCH0, `CSR_DBG_DSCRATCH1, `CSR_DBG_DMDATA0:
+        csr_known_w = 1'b1;
+    default:
+        csr_known_w = 1'b0;
+    endcase
+end
+
 wire        csr_debug_only_w = (opcode_opcode_i[31:20] == `CSR_DBG_DCSR)      ||
                                (opcode_opcode_i[31:20] == `CSR_DBG_DPC)       ||
                                (opcode_opcode_i[31:20] == `CSR_DBG_DSCRATCH0) ||
@@ -169,6 +189,11 @@ begin
 
     // Debug CSRs are only accessible in debug mode
     if (opcode_valid_i && (set_r | clr_r) && csr_debug_only_w && !debug_mode_o)
+        csr_fault_r = 1'b1;
+
+    // Unimplemented CSRs raise an illegal instruction exception, so that
+    // software can probe for optional extensions (e.g. Sstc, Smaia, Zihpm)
+    if (opcode_valid_i && (set_r | clr_r) && !csr_known_w)
         csr_fault_r = 1'b1;
 end
 
