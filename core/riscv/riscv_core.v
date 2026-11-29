@@ -187,6 +187,23 @@ wire           fetch_dec_accept_w;
 wire  [  4:0]  csr_opcode_ra_idx_w;
 wire           ifence_w;
 wire           ifence_hold_w;
+wire  [  5:0]  mmu_lsu_amo_w;
+wire  [ 31:0]  amo_lsu_addr_w;
+wire  [ 31:0]  amo_lsu_data_wr_w;
+wire           amo_lsu_rd_w;
+wire  [  3:0]  amo_lsu_wr_w;
+wire           amo_lsu_cacheable_w;
+wire  [ 10:0]  amo_lsu_req_tag_w;
+wire           amo_lsu_invalidate_w;
+wire           amo_lsu_writeback_w;
+wire           amo_lsu_flush_w;
+wire  [ 31:0]  amo_lsu_data_rd_w;
+wire           amo_lsu_accept_w;
+wire           amo_lsu_ack_w;
+wire           amo_lsu_error_w;
+wire  [ 10:0]  amo_lsu_resp_tag_w;
+wire           amo_load_fault_w;
+wire           amo_store_fault_w;
 wire           fetch_instr_exec_w;
 wire  [  4:0]  opcode_rd_idx_w;
 wire  [ 31:0]  csr_writeback_wdata_w;
@@ -291,6 +308,49 @@ u_decode
 );
 
 
+riscv_amo
+u_amo
+(
+    // Inputs
+     .clk_i(clk_i)
+    ,.rst_i(rst_i)
+    ,.lsu_in_addr_i(mmu_lsu_addr_w)
+    ,.lsu_in_data_wr_i(mmu_lsu_data_wr_w)
+    ,.lsu_in_rd_i(mmu_lsu_rd_w)
+    ,.lsu_in_wr_i(mmu_lsu_wr_w)
+    ,.lsu_in_cacheable_i(mmu_lsu_cacheable_w)
+    ,.lsu_in_req_tag_i(mmu_lsu_req_tag_w)
+    ,.lsu_in_invalidate_i(mmu_lsu_invalidate_w)
+    ,.lsu_in_writeback_i(mmu_lsu_writeback_w)
+    ,.lsu_in_flush_i(mmu_lsu_flush_w)
+    ,.lsu_in_amo_i(mmu_lsu_amo_w)
+    ,.lsu_out_data_rd_i(amo_lsu_data_rd_w)
+    ,.lsu_out_accept_i(amo_lsu_accept_w)
+    ,.lsu_out_ack_i(amo_lsu_ack_w)
+    ,.lsu_out_error_i(amo_lsu_error_w)
+    ,.lsu_out_resp_tag_i(amo_lsu_resp_tag_w)
+    ,.lsu_out_load_fault_i(amo_load_fault_w)
+    ,.lsu_out_store_fault_i(amo_store_fault_w)
+
+    // Outputs
+    ,.lsu_in_data_rd_o(mmu_lsu_data_rd_w)
+    ,.lsu_in_accept_o(mmu_lsu_accept_w)
+    ,.lsu_in_ack_o(mmu_lsu_ack_w)
+    ,.lsu_in_error_o(mmu_lsu_error_w)
+    ,.lsu_in_resp_tag_o(mmu_lsu_resp_tag_w)
+    ,.lsu_in_load_fault_o(mmu_load_fault_w)
+    ,.lsu_in_store_fault_o(mmu_store_fault_w)
+    ,.lsu_out_addr_o(amo_lsu_addr_w)
+    ,.lsu_out_data_wr_o(amo_lsu_data_wr_w)
+    ,.lsu_out_rd_o(amo_lsu_rd_w)
+    ,.lsu_out_wr_o(amo_lsu_wr_w)
+    ,.lsu_out_cacheable_o(amo_lsu_cacheable_w)
+    ,.lsu_out_req_tag_o(amo_lsu_req_tag_w)
+    ,.lsu_out_invalidate_o(amo_lsu_invalidate_w)
+    ,.lsu_out_writeback_o(amo_lsu_writeback_w)
+    ,.lsu_out_flush_o(amo_lsu_flush_w)
+);
+
 riscv_mmu
 #(
      .MEM_CACHE_ADDR_MAX(MEM_CACHE_ADDR_MAX)
@@ -316,15 +376,15 @@ u_mmu
     ,.fetch_out_valid_i(mem_i_valid_i)
     ,.fetch_out_error_i(mem_i_error_i)
     ,.fetch_out_inst_i(mem_i_inst_i)
-    ,.lsu_in_addr_i(mmu_lsu_addr_w)
-    ,.lsu_in_data_wr_i(mmu_lsu_data_wr_w)
-    ,.lsu_in_rd_i(mmu_lsu_rd_w)
-    ,.lsu_in_wr_i(mmu_lsu_wr_w)
-    ,.lsu_in_cacheable_i(mmu_lsu_cacheable_w)
-    ,.lsu_in_req_tag_i(mmu_lsu_req_tag_w)
-    ,.lsu_in_invalidate_i(mmu_lsu_invalidate_w)
-    ,.lsu_in_writeback_i(mmu_lsu_writeback_w)
-    ,.lsu_in_flush_i(mmu_lsu_flush_w)
+    ,.lsu_in_addr_i(amo_lsu_addr_w)
+    ,.lsu_in_data_wr_i(amo_lsu_data_wr_w)
+    ,.lsu_in_rd_i(amo_lsu_rd_w)
+    ,.lsu_in_wr_i(amo_lsu_wr_w)
+    ,.lsu_in_cacheable_i(amo_lsu_cacheable_w)
+    ,.lsu_in_req_tag_i(amo_lsu_req_tag_w)
+    ,.lsu_in_invalidate_i(amo_lsu_invalidate_w)
+    ,.lsu_in_writeback_i(amo_lsu_writeback_w)
+    ,.lsu_in_flush_i(amo_lsu_flush_w)
     ,.lsu_out_data_rd_i(mem_d_data_rd_i)
     ,.lsu_out_accept_i(mem_d_accept_i)
     ,.lsu_out_ack_i(mem_d_ack_i)
@@ -341,11 +401,11 @@ u_mmu
     ,.fetch_out_invalidate_o(mem_i_invalidate_o)
     ,.fetch_out_pc_o(mem_i_pc_o)
     ,.fetch_in_fault_o(fetch_in_fault_w)
-    ,.lsu_in_data_rd_o(mmu_lsu_data_rd_w)
-    ,.lsu_in_accept_o(mmu_lsu_accept_w)
-    ,.lsu_in_ack_o(mmu_lsu_ack_w)
-    ,.lsu_in_error_o(mmu_lsu_error_w)
-    ,.lsu_in_resp_tag_o(mmu_lsu_resp_tag_w)
+    ,.lsu_in_data_rd_o(amo_lsu_data_rd_w)
+    ,.lsu_in_accept_o(amo_lsu_accept_w)
+    ,.lsu_in_ack_o(amo_lsu_ack_w)
+    ,.lsu_in_error_o(amo_lsu_error_w)
+    ,.lsu_in_resp_tag_o(amo_lsu_resp_tag_w)
     ,.lsu_out_addr_o(mem_d_addr_o)
     ,.lsu_out_data_wr_o(mem_d_data_wr_o)
     ,.lsu_out_rd_o(mem_d_rd_o)
@@ -355,8 +415,8 @@ u_mmu
     ,.lsu_out_invalidate_o(mem_d_invalidate_o)
     ,.lsu_out_writeback_o(mem_d_writeback_o)
     ,.lsu_out_flush_o(mem_d_flush_o)
-    ,.lsu_in_load_fault_o(mmu_load_fault_w)
-    ,.lsu_in_store_fault_o(mmu_store_fault_w)
+    ,.lsu_in_load_fault_o(amo_load_fault_w)
+    ,.lsu_in_store_fault_o(amo_store_fault_w)
 );
 
 
@@ -398,6 +458,7 @@ u_lsu
     ,.mem_writeback_o(mmu_lsu_writeback_w)
     ,.mem_flush_o(mmu_lsu_flush_w)
     ,.ifence_hold_o(ifence_hold_w)
+    ,.mem_amo_o(mmu_lsu_amo_w)
     ,.writeback_valid_o(writeback_mem_valid_w)
     ,.writeback_value_o(writeback_mem_value_w)
     ,.writeback_exception_o(writeback_mem_exception_w)

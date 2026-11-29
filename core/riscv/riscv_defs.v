@@ -291,6 +291,19 @@
 // fence.i
 `define INST_IFENCE 32'h100f
 `define INST_IFENCE_MASK 32'h707f
+`define INST_LRW 32'h1000202f
+`define INST_LRW_MASK 32'hf9f0707f
+`define INST_AMO_MASK 32'hf800707f
+`define INST_SCW 32'h1800202f
+`define INST_AMOSWAP 32'h0800202f
+`define INST_AMOADD 32'h0000202f
+`define INST_AMOXOR 32'h2000202f
+`define INST_AMOAND 32'h6000202f
+`define INST_AMOOR 32'h4000202f
+`define INST_AMOMIN 32'h8000202f
+`define INST_AMOMAX 32'ha000202f
+`define INST_AMOMINU 32'hc000202f
+`define INST_AMOMAXU 32'he000202f
 
 //--------------------------------------------------------------------
 // Privilege levels

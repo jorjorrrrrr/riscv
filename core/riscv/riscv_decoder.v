@@ -57,6 +57,19 @@ module riscv_decoder
     ,output                       rd_valid_o
 );
 
+// Atomic instructions (A extension)
+wire amo_w =        ((opcode_i & `INST_LRW_MASK) == `INST_LRW)        ||
+                    ((opcode_i & `INST_AMO_MASK) == `INST_SCW)        ||
+                    ((opcode_i & `INST_AMO_MASK) == `INST_AMOSWAP)    ||
+                    ((opcode_i & `INST_AMO_MASK) == `INST_AMOADD)     ||
+                    ((opcode_i & `INST_AMO_MASK) == `INST_AMOXOR)     ||
+                    ((opcode_i & `INST_AMO_MASK) == `INST_AMOAND)     ||
+                    ((opcode_i & `INST_AMO_MASK) == `INST_AMOOR)      ||
+                    ((opcode_i & `INST_AMO_MASK) == `INST_AMOMIN)     ||
+                    ((opcode_i & `INST_AMO_MASK) == `INST_AMOMAX)     ||
+                    ((opcode_i & `INST_AMO_MASK) == `INST_AMOMINU)    ||
+                    ((opcode_i & `INST_AMO_MASK) == `INST_AMOMAXU);
+
 // Invalid instruction
 wire invalid_w =    valid_i && 
                    ~(((opcode_i & `INST_ANDI_MASK) == `INST_ANDI)             ||
@@ -110,6 +123,7 @@ wire invalid_w =    valid_i &&
                     ((opcode_i & `INST_FENCE_MASK) == `INST_FENCE)            ||
                     ((opcode_i & `INST_IFENCE_MASK) == `INST_IFENCE)          ||
                     ((opcode_i & `INST_SFENCE_MASK) == `INST_SFENCE)          ||
+                    amo_w                                                     ||
                     (enable_muldiv_i && (opcode_i & `INST_MUL_MASK) == `INST_MUL)       ||
                     (enable_muldiv_i && (opcode_i & `INST_MULH_MASK) == `INST_MULH)     ||
                     (enable_muldiv_i && (opcode_i & `INST_MULHSU_MASK) == `INST_MULHSU) ||
@@ -150,6 +164,7 @@ assign rd_valid_o = ((opcode_i & `INST_JALR_MASK) == `INST_JALR)     ||
                     ((opcode_i & `INST_LBU_MASK) == `INST_LBU)       ||
                     ((opcode_i & `INST_LHU_MASK) == `INST_LHU)       ||
                     ((opcode_i & `INST_LWU_MASK) == `INST_LWU)       ||
+                    amo_w                                            ||
                     ((opcode_i & `INST_MUL_MASK) == `INST_MUL)       ||
                     ((opcode_i & `INST_MULH_MASK) == `INST_MULH)     ||
                     ((opcode_i & `INST_MULHSU_MASK) == `INST_MULHSU) ||
@@ -195,7 +210,8 @@ assign lsu_o =      ((opcode_i & `INST_LB_MASK) == `INST_LB)   ||
                     ((opcode_i & `INST_LWU_MASK) == `INST_LWU) ||
                     ((opcode_i & `INST_SB_MASK) == `INST_SB)   ||
                     ((opcode_i & `INST_SH_MASK) == `INST_SH)   ||
-                    ((opcode_i & `INST_SW_MASK) == `INST_SW);
+                    ((opcode_i & `INST_SW_MASK) == `INST_SW)   ||
+                    amo_w;
 
 assign branch_o =   ((opcode_i & `INST_JAL_MASK) == `INST_JAL)   ||
                     ((opcode_i & `INST_JALR_MASK) == `INST_JALR) ||

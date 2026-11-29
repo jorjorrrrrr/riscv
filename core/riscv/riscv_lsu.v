@@ -82,6 +82,7 @@ module riscv_lsu
     ,output          mem_writeback_o
     ,output          mem_flush_o
     ,output          ifence_hold_o
+    ,output [  5:0]  mem_amo_o
     ,output          writeback_valid_o
     ,output [ 31:0]  writeback_value_o
     ,output [  5:0]  writeback_exception_o
@@ -107,6 +108,7 @@ reg          mem_invalidate_q;
 reg          mem_writeback_q;
 reg          mem_flush_q;
 reg          mem_ifence_q;
+reg [5:0]    mem_amo_q;
 reg          ifence_wait_q;
 reg          mem_unaligned_e1_q;
 reg          mem_unaligned_e2_q;
@@ -160,6 +162,19 @@ wire load_signed_inst_w = (((opcode_opcode_i & `INST_LB_MASK) == `INST_LB)  ||
                            ((opcode_opcode_i & `INST_LH_MASK) == `INST_LH)  || 
                            ((opcode_opcode_i & `INST_LW_MASK) == `INST_LW));
 
+// Atomics (A extension) are issued as loads; the AMO unit expands them
+wire amo_inst_w = ((opcode_opcode_i & `INST_LRW_MASK) == `INST_LRW)     ||
+                  ((opcode_opcode_i & `INST_AMO_MASK) == `INST_SCW)     ||
+                  ((opcode_opcode_i & `INST_AMO_MASK) == `INST_AMOSWAP) ||
+                  ((opcode_opcode_i & `INST_AMO_MASK) == `INST_AMOADD)  ||
+                  ((opcode_opcode_i & `INST_AMO_MASK) == `INST_AMOXOR)  ||
+                  ((opcode_opcode_i & `INST_AMO_MASK) == `INST_AMOAND)  ||
+                  ((opcode_opcode_i & `INST_AMO_MASK) == `INST_AMOOR)   ||
+                  ((opcode_opcode_i & `INST_AMO_MASK) == `INST_AMOMIN)  ||
+                  ((opcode_opcode_i & `INST_AMO_MASK) == `INST_AMOMAX)  ||
+                  ((opcode_opcode_i & `INST_AMO_MASK) == `INST_AMOMINU) ||
+                  ((opcode_opcode_i & `INST_AMO_MASK) == `INST_AMOMAXU);
+
 wire store_inst_w = (((opcode_opcode_i & `INST_SB_MASK) == `INST_SB)  || 
                      ((opcode_opcode_i & `INST_SH_MASK) == `INST_SH)  || 
                      ((opcode_opcode_i & `INST_SW_MASK) == `INST_SW));
@@ -171,7 +186,7 @@ wire req_sb_w = ((opcode_opcode_i & `INST_LB_MASK) == `INST_SB);
 wire req_sh_w = ((opcode_opcode_i & `INST_LH_MASK) == `INST_SH);
 wire req_sw_w = ((opcode_opcode_i & `INST_LW_MASK) == `INST_SW);
 
-wire req_sw_lw_w = ((opcode_opcode_i & `INST_SW_MASK) == `INST_SW) || ((opcode_opcode_i & `INST_LW_MASK) == `INST_LW) || ((opcode_opcode_i & `INST_LWU_MASK) == `INST_LWU);
+wire req_sw_lw_w = amo_inst_w || ((opcode_opcode_i & `INST_SW_MASK) == `INST_SW) || ((opcode_opcode_i & `INST_LW_MASK) == `INST_LW) || ((opcode_opcode_i & `INST_LWU_MASK) == `INST_LWU);
 wire req_sh_lh_w = ((opcode_opcode_i & `INST_SH_MASK) == `INST_SH) || ((opcode_opcode_i & `INST_LH_MASK) == `INST_LH) || ((opcode_opcode_i & `INST_LHU_MASK) == `INST_LHU);
 
 reg [31:0]  mem_addr_r;
@@ -190,6 +205,8 @@ begin
 
     if (opcode_valid_i && ((opcode_opcode_i & `INST_CSRRW_MASK) == `INST_CSRRW))
         mem_addr_r = opcode_ra_operand_i;
+    else if (opcode_valid_i && amo_inst_w)
+        mem_addr_r = opcode_ra_operand_i;
     else if (opcode_valid_i && load_inst_w)
         mem_addr_r = opcode_ra_operand_i + {{20{opcode_opcode_i[31]}}, opcode_opcode_i[31:20]};
     else
@@ -200,9 +217,13 @@ begin
     else if (opcode_valid_i && req_sh_lh_w)
         mem_unaligned_r = mem_addr_r[0];
 
-    mem_rd_r = (opcode_valid_i && load_inst_w && !mem_unaligned_r);
+    mem_rd_r = (opcode_valid_i && (load_inst_w || amo_inst_w) && !mem_unaligned_r);
 
-    if (opcode_valid_i && ((opcode_opcode_i & `INST_SW_MASK) == `INST_SW) && !mem_unaligned_r)
+    if (opcode_valid_i && amo_inst_w && !mem_unaligned_r)
+    begin
+        mem_data_r  = opcode_rb_operand_i;
+    end
+    else if (opcode_valid_i && ((opcode_opcode_i & `INST_SW_MASK) == `INST_SW) && !mem_unaligned_r)
     begin
         mem_data_r  = opcode_rb_operand_i;
         mem_wr_r    = 4'hF;
@@ -275,6 +296,7 @@ begin
     mem_writeback_q    <= 1'b0;
     mem_flush_q        <= 1'b0;
     mem_ifence_q       <= 1'b0;
+    mem_amo_q          <= 6'b0;
     mem_unaligned_e1_q <= 1'b0;
     mem_load_q         <= 1'b0;
     mem_xb_q           <= 1'b0;
@@ -293,6 +315,7 @@ begin
     mem_writeback_q    <= 1'b0;
     mem_flush_q        <= 1'b0;
     mem_ifence_q       <= 1'b0;
+    mem_amo_q          <= 6'b0;
     mem_unaligned_e1_q <= 1'b0;
     mem_load_q         <= 1'b0;
     mem_xb_q           <= 1'b0;
@@ -312,8 +335,9 @@ begin
     mem_writeback_q    <= 1'b0;
     mem_flush_q        <= 1'b0;
     mem_ifence_q       <= 1'b0;
+    mem_amo_q          <= 6'b0;
     mem_unaligned_e1_q <= mem_unaligned_r;
-    mem_load_q         <= opcode_valid_i && load_inst_w;
+    mem_load_q         <= opcode_valid_i && (load_inst_w || amo_inst_w);
     mem_xb_q           <= req_lb_w | req_sb_w;
     mem_xh_q           <= req_lh_w | req_sh_w;
     mem_ls_q           <= load_signed_inst_w;
@@ -329,6 +353,7 @@ begin
     mem_writeback_q  <= opcode_valid_i & dcache_writeback_w;
     mem_flush_q      <= opcode_valid_i & (dcache_flush_w | dcache_ifence_w);
     mem_ifence_q     <= opcode_valid_i & dcache_ifence_w;
+    mem_amo_q        <= {(opcode_valid_i & amo_inst_w & ~mem_unaligned_r), opcode_opcode_i[31:27]};
     mem_addr_q       <= mem_addr_r;
 end
 
@@ -341,6 +366,7 @@ assign mem_req_tag_o    = 11'b0;
 assign mem_invalidate_o = mem_invalidate_q;
 assign mem_writeback_o  = mem_writeback_q;
 assign mem_flush_o      = mem_flush_q;
+assign mem_amo_o        = mem_amo_q;
 
 //-----------------------------------------------------------------
 // fence.i hold: stop instruction fetch from the moment fence.i is

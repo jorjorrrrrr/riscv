@@ -154,7 +154,7 @@ wire satp_update_w = (opcode_valid_i && (set_r || clr_r) && csr_write_r && (opco
 //-----------------------------------------------------------------
 wire timer_irq_w = 1'b0;
 
-wire [31:0] misa_w = SUPPORT_MULDIV ? (`MISA_RV32 | `MISA_RVI | `MISA_RVM): (`MISA_RV32 | `MISA_RVI);
+wire [31:0] misa_w = `MISA_RV32 | `MISA_RVI | `MISA_RVA | (SUPPORT_MULDIV ? `MISA_RVM : 32'b0) | (SUPPORT_SUPER ? (`MISA_RVS | `MISA_RVU) : 32'b0);
 
 wire [31:0] csr_rdata_w;
 
