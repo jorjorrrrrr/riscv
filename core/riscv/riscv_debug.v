@@ -235,18 +235,10 @@ begin
     //-----------------------------------------
     STATE_DONE :
     begin
-        // An exception is reported instead of completion
-        if (exc_q)
-        begin
-            caught_exc_out_q <= 1'b1;
-            exc_q            <= 1'b0;
-            ebreak_q         <= 1'b0;
-            issued_q         <= 1'b0;
-            quiet_q          <= 2'd3;
-            state_q          <= STATE_IDLE;
-        end
-        // The debug module expects rdy for an ebreak first, caught_ebreak after
-        else if (ebreak_q)
+        // The debug module expects rdy first and the exception (or ebreak)
+        // report two cycles later: it only looks at caught_exception once it
+        // has moved on to the next injected instruction
+        if (exc_q || ebreak_q)
         begin
             rdy_q            <= 1'b1;
             state_q          <= STATE_DONE_EB1;
@@ -263,7 +255,8 @@ begin
         state_q <= STATE_DONE_EB2;
     STATE_DONE_EB2 :
     begin
-        caught_ebrk_out_q    <= 1'b1;
+        caught_exc_out_q     <= exc_q;
+        caught_ebrk_out_q    <= ~exc_q;
         ebreak_q             <= 1'b0;
         exc_q                <= 1'b0;
         issued_q             <= 1'b0;
