@@ -77,6 +77,7 @@ module riscv_csr_regfile
     ,input           csr_ren_i
     ,input  [11:0]   csr_raddr_i
     ,output [31:0]   csr_rdata_o
+    ,output          csr_mip_seip_sw_o
 
     // CSR write port
     ,input  [11:0]   csr_waddr_i
@@ -283,6 +284,8 @@ begin
 end
 
 assign csr_rdata_o = rdata_r;
+// Software writable part of mip.SEIP (a read returns this OR the PLIC output)
+assign csr_mip_seip_sw_o = csr_mip_q[`IRQ_S_EXT];
 assign priv_o      = csr_mpriv_q;
 assign status_o    = csr_sr_q;
 assign satp_o      = csr_satp_q;

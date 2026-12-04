@@ -206,6 +206,14 @@ wire satp_update_w = (opcode_valid_i && (set_r || clr_r) && csr_write_r && (opco
 wire [31:0] misa_w = `MISA_RV32 | `MISA_RVI | `MISA_RVA | (SUPPORT_MULDIV ? `MISA_RVM : 32'b0) | (SUPPORT_SUPER ? (`MISA_RVS | `MISA_RVU) : 32'b0);
 
 wire [31:0] csr_rdata_w;
+wire        csr_mip_seip_sw_w;
+
+// Read-modify-write (csrrs / csrrc) must act on the software writable bit of mip.SEIP only. The value
+// returned by a read is that bit OR'd with the PLIC output; using it as the base would latch the (level
+// sensitive) external interrupt into the software bit and leave SEIP stuck after the next csrs/csrc mip.
+wire [31:0] csr_rmw_base_w = (opcode_opcode_i[31:20] == `CSR_MIP) ?
+                             ((csr_rdata_w & ~(32'd1 << `IRQ_S_EXT)) | ({31'b0, csr_mip_seip_sw_w} << `IRQ_S_EXT)) :
+                             csr_rdata_w;
 
 wire        csr_branch_w;
 wire [31:0] csr_target_w;
@@ -245,6 +253,7 @@ u_csrfile
     ,.csr_ren_i(opcode_valid_i)
     ,.csr_raddr_i(opcode_opcode_i[31:20])
     ,.csr_rdata_o(csr_rdata_w)
+    ,.csr_mip_seip_sw_o(csr_mip_seip_sw_w)
 
     // Exception (WB)
     ,.exception_i(csr_writeback_exception_i)
@@ -320,9 +329,9 @@ begin
     if (set_r && clr_r)
         csr_wdata_e1_q <= data_r;
     else if (set_r)
-        csr_wdata_e1_q <= csr_rdata_w | data_r;
+        csr_wdata_e1_q <= csr_rmw_base_w | data_r;
     else if (clr_r)
-        csr_wdata_e1_q <= csr_rdata_w & ~data_r;
+        csr_wdata_e1_q <= csr_rmw_base_w & ~data_r;
 end
 else
 begin
